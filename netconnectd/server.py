@@ -278,12 +278,12 @@ class Server(object):
         #         # trying to bring up the ap failed with an interface error => might be that the driver hiccuped due to
         #         # some earlier event, or that our interface was not ready yet for being turned into an AP, so we now
         #         # try to reset it by blocking/unblocking it and then trying to activate the AP a second time
-                
+
         #         try:
         #             self.access_point.deactivate()
         #         except:
         #             self.logger.exception("Error while deactivating the failed AP")
-                
+
         #         self.reset_wifi()
 
         #         try:
@@ -490,10 +490,16 @@ class Server(object):
         return True, self.__class__.convert_cells(self.cells)
 
     def on_configure_wifi_message(self, message):
+        self.logger.info("From dirty egg")
+        self.logger.info(message)
         myfile = open('/etc/wpa_supplicant/wpa_supplicant.conf', 'w')
-        myfile.write('country=US\nctrl_interface=DIR=/var/run/wpa_supplicant GROUP=netdev\nupdate_config=1\nnetwork={\n        ssid="' + message.ssid + '"\n        psk="' + message.psk + '"\n        key_mgmt=WPA-PSK\n}\n')
-        return True, 'configured wifi as "%s"' % self.wifi_name
-        # if not self.wifi_if_present:
+        if message.psk is not None:
+	        myfile.write('country=US\nctrl_interface=DIR=/var/run/wpa_supplicant GROUP=netdev\nupdate_config=1\nnetwork={\n        ssid="' + message.ssid + '"\n        psk="' + message.psk + '"\n        key_mgmt=WPA-PSK\n}\n')
+            return True, 'configured secured wifi as "%s"' % self.wifi_name
+        else:
+	        myfile.write('country=US\nctrl_interface=DIR=/var/run/wpa_supplicant GROUP=netdev\nupdate_config=1\nnetwork={\n        ssid="' + message.ssid + '"\n        key_mgmt=NONE\n}\n')
+            return True, 'configured unsecured wifi as "%s"' % self.wifi_name
+	# if not self.wifi_if_present:
         #     return False, 'Wifi interface %s is not present' % self.wifi_if
 
         # self.logger.debug("Configuring wifi: %r..." % message)
