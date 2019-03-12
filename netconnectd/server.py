@@ -19,7 +19,7 @@ from .protocol import (Message, StartApMessage, StopApMessage, ListWifiMessage, 
                        ForgetWifiMessage, ResetMessage, StatusMessage, SuccessResponse, ErrorResponse)
 
 
-iwconfig_re = re.compile('ESSID:"(?P<ssid>[^"]+)".*Access Point: (?P<address>%s).*' % wifi.utils.mac_addr_pattern , re.DOTALL)
+iwconfig_re = re.compile('ESSID:"(?P<ssid>[^"]+)".*Access Point: (?P<address>%s).*' % wifi.utils.mac_addr_pattern, re.DOTALL)
 
 
 class Server(object):
@@ -39,6 +39,7 @@ class Server(object):
                  path_interfaces="/etc/network/interfaces"):
 
         self.logger = logging.getLogger(__name__)
+
         def exception_logger(exc_type, exc_value, exc_tb):
             self.logger.error("Uncaught exception", exc_info=(exc_type, exc_value, exc_tb))
         sys.excepthook = exception_logger
@@ -96,7 +97,7 @@ class Server(object):
                                                            ap_range[0], ap_range[1], forwarding_to=wired_if if ap_forwarding else None,
                                                            hostap_options=dict(psk=ap_psk, driver=ap_driver),
                                                            dnsmasq_options=dict(domain=ap_domain))
-        #self.access_point.save(allow_overwrite=True)
+        # self.access_point.save(allow_overwrite=True)
         if self.access_point.is_running():
             self.logger.debug("Access point was running while starting up, disabling it")
             self.access_point.deactivate()
@@ -126,7 +127,6 @@ class Server(object):
         # we need to make sure that client messages and link events are never handled concurrently, so we synchronize via
         # this mutex
         self.mutex = threading.RLock()
-
 
     def _link_monitor(self, interval=10, callback=None):
         former_link, reachable_devs = has_link()
@@ -490,16 +490,26 @@ class Server(object):
         return True, self.__class__.convert_cells(self.cells)
 
     def on_configure_wifi_message(self, message):
-        self.logger.info("From dirty egg")
-        self.logger.info(message)
         myfile = open('/etc/wpa_supplicant/wpa_supplicant.conf', 'w')
         if message.psk is not None:
-	        myfile.write('country=US\nctrl_interface=DIR=/var/run/wpa_supplicant GROUP=netdev\nupdate_config=1\nnetwork={\n        ssid="' + message.ssid + '"\n        psk="' + message.psk + '"\n        key_mgmt=WPA-PSK\n}\n')
+            myfile.write('country=US\nctrl_interface=DIR=/var/run/wpa_supplicant GROUP=netdev\nupdate_config=1\n')
+            myfile.close()
+            subprocess.call(['wpa_passphrase "' + message.ssid + '" "' + message.psk + '" >> /etc/wpa_supplicant/wpa_supplicant.conf'], shell=True)
+
+            f = open('/etc/wpa_supplicant/wpa_supplicant.conf', 'r')
+            edit_file = f.read()
+            f.close()
+
+            edit_file = edit_file.replace('#psk="' + message.psk + '"', 'key_mgmt=WPA-PSK')
+            x = open('/etc/wpa_supplicant/wpa_supplicant.conf', 'w')
+            x.write(edit_file)
+            x.close()
             return True, 'configured secured wifi as "%s"' % self.wifi_name
         else:
-	        myfile.write('country=US\nctrl_interface=DIR=/var/run/wpa_supplicant GROUP=netdev\nupdate_config=1\nnetwork={\n        ssid="' + message.ssid + '"\n        key_mgmt=NONE\n}\n')
+            myfile.write('country=US\nctrl_interface=DIR=/var/run/wpa_supplicant GROUP=netdev\nupdate_config=1\nnetwork={\n        ssid="' + message.ssid + '"\n        key_mgmt=NONE\n}\n')
+            myfile.close()
             return True, 'configured unsecured wifi as "%s"' % self.wifi_name
-	# if not self.wifi_if_present:
+        # if not self.wifi_if_present:
         #     return False, 'Wifi interface %s is not present' % self.wifi_if
 
         # self.logger.debug("Configuring wifi: %r..." % message)
@@ -740,7 +750,7 @@ def server():
                     if os.path.exists(os.path.join("/proc", pid)):
                         print("Running (Pid %s)" % pid)
                         sys.exit(0)
-            print ("Not running")
+            print("Not running")
             sys.exit(0)
 
     # configure logging
@@ -843,6 +853,7 @@ def server():
 
         daemon = ServerDaemon(pidfile=args.pid, umask=002)
         daemon.start()
+
 
 if __name__ == '__main__':
     server()
