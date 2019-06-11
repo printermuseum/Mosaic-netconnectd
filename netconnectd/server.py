@@ -6,6 +6,7 @@ import logging
 import netaddr
 import re
 import subprocess
+from subprocess import Popen, PIPE, call
 import sys
 import time
 import threading
@@ -25,10 +26,47 @@ iwconfig_re = re.compile('ESSID:"(?P<ssid>[^"]+)".*Access Point: (?P<address>%s)
 class Server(object):
 
     @classmethod
+    def convert_output_iw(cls, output):
+        result = []
+        i = -1
+        for line in output.splitlines():
+            line = line.strip()
+            if line[0:3] == "BSS" and "wlan0" in line:
+                result.append({"encrypted": False})
+                i = i + 1
+                result[i]["address"] = line[4:21].upper()
+            elif line[0:4] == "SSID":
+                result[i]["ssid"] = line[6:]
+            elif line[0:16] == "DS Parameter set":
+                try:
+                    channel_int = int(line[18:].strip("channel").strip())
+                    result[i]["channel"] = channel_int
+                except Exception as e:
+                    pass
+                    # self.logger.info("Channel assignment error: %s" % e)
+            elif line[0:6] == "signal":
+                try:
+                    signal_int = int(float(line[8:].strip('dBm').strip())) or None
+                    result[i]["signal"] = signal_int
+                except Exception as e:
+                    pass
+                    # self.logger.info("Signal assignment error: %s" % e)
+            elif (
+                line[0:10] == "capability" and "Privacy" in line or  # WEP
+                line[0:3] == "WPA" or  # WPA
+                line[0:3] == "RSN"  # WPA2
+            ):
+                result[i]["encrypted"] = True
+
+        unique_result = {cell["address"]: cell for cell in result}.values()  # get rid of duplicates, if any
+        non_empty_result = list(filter(lambda cell: cell["ssid"], unique_result))  # get rid of cells with no SSID
+        return non_empty_result
+
+    @classmethod
     def convert_cells(cls, cells):
         result = []
         for cell in cells:
-            result.append(dict(ssid=cell.ssid, channel=cell.channel, address=cell.address, encrypted=cell.encrypted, signal=cell.signal if hasattr(cell, "signal") else None))
+            result.append(dict(ssid=cell["ssid"], channel=cell["channel"], address=cell["address"], encrypted=cell["encrypted"], signal=cell["signal"] if "signal" in cell else None))
         return result
 
     def __init__(self, server_address=None, wifi_if=None, wired_if=None, linkmon_enabled=True, linkmon_maxdown=3, linkmon_interval=10,
@@ -341,10 +379,19 @@ class Server(object):
         subprocess.check_call(['ifconfig', self.wifi_if, 'up'])
 
         self.logger.debug("Scanning for cells")
-        self.cells = wifi.Cell.all(self.wifi_if)
+        output = self.scan_wifi_iw(self.wifi_if)
 
         self.logger.debug("Converting result of scan")
-        return self.__class__.convert_cells(self.cells)
+        self.cells = self.__class__.convert_output_iw(output)
+        return self.cells
+
+    def scan_wifi_iw(self, wifi_if):
+        try:
+            p = subprocess.check_output(["sudo", "iw", "dev", wifi_if, "scan", "ap-force"])
+            return p
+        except subprocess.CalledProcessError as e:
+            self.logger.info("Error: %s" % e)
+            return None
 
     def find_cell(self, ssid, force=False):
         if not self.cells:
